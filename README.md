@@ -4,15 +4,15 @@ Instale o estúdio para organizar vídeos, preparar legendas com sua IA, manter 
 
 ## Instalar no computador
 
-A pré-release `v0.1.0-test.1` oferece instaladores para macOS Intel e Apple Silicon e para Debian/Ubuntu x86-64. Escolha o arquivo da sua plataforma e confira o SHA-256 em `SHA256SUMS.txt`. Os nomes dos dois pacotes macOS identificam que são distribuídos sem assinatura de instalador. [Instaladores, fonte e hashes](https://github.com/Henrique-Teruya/OpenSocial-Downloads/releases/tag/v0.1.0-test.1)
+A pré-release 0.1.1 tem instaladores para macOS Apple Silicon e Intel, Windows x64 e Debian/Ubuntu x86-64. Baixe o arquivo da sua plataforma e compare o SHA-256 com a linha correspondente em `SHA256SUMS.txt`. Os pacotes macOS são de teste, sem assinatura Developer ID nem notarização. O executável Windows foi validado no Windows Server 2022, sem assinatura Authenticode. A validação em PCs físicos com Windows 10 e 11 está pendente. [Instaladores, fonte e hashes](https://github.com/Henrique-Teruya/OpenSocial-Downloads/releases/tag/v0.1.1-test.1)
 
-1. Abra o pacote `.pkg` no macOS ou instale o pacote Debian com `sudo apt install ./OpenSocial-0.1.0-linux-amd64.deb`.
-2. Abra o OpenSocial, escolha **meu computador** e crie sua conta nessa instalação. Em **Contas**, use um destino de simulação para experimentar o fluxo. Importe um vídeo pronto e confira a prévia no estúdio.
-3. No terminal, execute os comandos abaixo. O login autoriza o CLI no navegador. Para usar o Codex, instale o cliente, registre o MCP e abra uma nova sessão do agente.
+1. Abra o `.pkg` da arquitetura do seu Mac ou execute o instalador `.exe` no Windows. No Debian ou Ubuntu, rode `sudo apt install ./OpenSocial-0.1.1-linux-amd64.deb` na pasta do download.
+2. Abra o OpenSocial ou use a CLI em um novo terminal. Uma instalação nova cria o estúdio pessoal para o usuário do computador, sem cadastro. Se estiver atualizando um desktop com uma conta existente, abra o aplicativo e confirme uma vez a conta que deseja vincular.
+3. Confira o acesso local e, se usar o Codex, registre o MCP e abra uma nova sessão do cliente.
 
 ```sh
-opensocial login
 opensocial doctor --json
+opensocial accounts list --json
 opensocial skills list
 opensocial agents setup codex
 ```
@@ -21,15 +21,15 @@ O instalador inclui oito skills de TikTok para legenda, hashtags, gancho, audiê
 
 ## Obter o código desta release
 
-Baixe `OpenSocial-0.1.0-source.tar.gz` e `SHA256SUMS.txt` da mesma versão em uma pasta vazia. No macOS ou Linux, valide o arquivo antes de extrair.
+Baixe `OpenSocial-0.1.1-source.tar.gz` e `SHA256SUMS.txt` da mesma versão em uma pasta vazia. No macOS ou Linux, valide o arquivo antes de extrair.
 
 ```sh
-arquivo=OpenSocial-0.1.0-source.tar.gz
+arquivo=OpenSocial-0.1.1-source.tar.gz
 awk -v f="$arquivo" '$2 == f' SHA256SUMS.txt | shasum -a 256 -c - &&
-  tar -xzf "$arquivo" && cd OpenSocial-0.1.0
+  tar -xzf "$arquivo" && cd OpenSocial-0.1.1
 ```
 
-No Linux com GNU coreutils, use `sha256sum -c -` no lugar de `shasum -a 256 -c -`. O manual offline está em `apps/site/manual/`. O arquivo desta pré-release omite as pastas `docs/` e `tests/`.
+No Linux com GNU coreutils, use `sha256sum -c -` no lugar de `shasum -a 256 -c -`. O manual offline está em `apps/site/manual/`. O arquivo-fonte inclui os guias em `docs/`, os testes em `tests/` e os arquivos do Docker Compose.
 
 ### Executar pelo fonte sem Docker
 
@@ -40,7 +40,7 @@ npm ci
 ENABLE_SIMULATED=true npm run dev
 ```
 
-Abra `http://localhost:3000/estudio`. O processo inicia a interface, a API com a fila local e a ponte de IA. O banco integrado e os arquivos ficam em `.data/`. Em outro terminal, dentro da mesma pasta, use o CLI da cópia local.
+Abra `http://localhost:3000/estudio` e entre com sua conta dessa instalação ou crie uma no primeiro acesso. O processo inicia a interface, a API com a fila local e a ponte de IA. O banco integrado e os arquivos ficam em `.data/`. Em outro terminal, dentro da mesma pasta, use o CLI da cópia local.
 
 ```sh
 npm run cli -- login --url http://localhost:3000
@@ -52,7 +52,7 @@ No Linux, o CLI usa o Secret Service e `secret-tool` para guardar a delegação.
 
 ### Hospedar no próprio servidor
 
-Use Docker Engine com Compose v2, Node.js 24 com npm para o setup e um host que permaneça ligado. Na raiz extraída, execute `npm run setup` para gerar `.env` e as chaves da instalação. Para **esta pré-release**, execute também `mkdir -p docs`. O Dockerfile copia esse diretório para a imagem.
+Use Docker Engine com Compose v2, Node.js 24 com npm para o setup e um host que permaneça ligado. Na raiz extraída, execute `npm run setup` para gerar `.env` e as chaves da instalação.
 
 Para experimentar em loopback, mantenha `PUBLIC_URL=http://localhost:3000`, rode `docker compose up -d --build` e abra `http://localhost:3000/estudio` no host.
 
