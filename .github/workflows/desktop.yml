@@ -1,0 +1,175 @@
+name: OpenSocial desktop installers
+on:
+  workflow_dispatch:
+    inputs:
+      windows_only:
+        type: boolean
+        description: Build only the private Windows x64 candidate
+        default: false
+      sign:
+        type: boolean
+        description: Sign and notarize macOS candidates
+        default: false
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm run package:source
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenSocial-source
+          path: desktop/dist/source/
+          if-no-files-found: error
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.windows_only && '[{"os":"windows-2022","artifact":"windows-x64"}]' || '[{"os":"macos-15","artifact":"macos-arm64"},{"os":"macos-15-intel","artifact":"macos-x64"},{"os":"windows-2022","artifact":"windows-x64"}]') }}
+    runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.5"
+      OPENSOCIAL_AUTH_URL: ${{ vars.OPENSOCIAL_AUTH_URL }}
+      OPENSOCIAL_AUTH_NETWORKS: ${{ vars.OPENSOCIAL_AUTH_NETWORKS }}
+      TIKTOK_POSTING: ${{ vars.TIKTOK_POSTING }}
+      TIKTOK_VIDEO_LIST: ${{ vars.TIKTOK_VIDEO_LIST }}
+      TIKTOK_USER_STATS: ${{ vars.TIKTOK_USER_STATS }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run build
+      - if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: base-devel mingw-w64-x86_64-gcc mingw-w64-x86_64-zlib perl curl tar xz
+      - if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: bash desktop/install/media.sh "$PWD/desktop/dist/media"
+      - if: runner.os != 'Windows'
+        shell: bash
+        run: bash desktop/install/media.sh "$PWD/desktop/dist/media"
+      - name: Package runtime
+        shell: bash
+        run: |
+          node -e "fetch('https://raw.githubusercontent.com/nodejs/node/'+process.version+'/LICENSE').then(async r=>{if(!r.ok)throw Error(r.status);require('node:fs').writeFileSync('desktop/dist/Node-LICENSE',await r.text())})"
+          OPENSOCIAL_NODE_LICENSE=desktop/dist/Node-LICENSE OPENSOCIAL_MEDIA_BIN=desktop/dist/media/bin node desktop/package.mjs
+      - run: cargo build --locked --release --manifest-path desktop/Cargo.toml
+      - run: npx playwright install chromium
+      - run: node desktop/smoke.mjs
+        env:
+          OPENSOCIAL_TEST_BROWSER: "1"
+      - if: runner.os == 'macOS' && inputs.sign
+        name: Load Apple signing credentials
+        env:
+          CERTIFICATES: ${{ secrets.APPLE_SIGNING_P12 }}
+          CERT_PASSWORD: ${{ secrets.APPLE_SIGNING_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(openssl rand -hex 24)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$CERTIFICATES" | base64 -D > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productsign -T /usr/bin/pkgbuild
+          security list-keychains -d user -s "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain"
+          echo "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          xcrun notarytool store-credentials OpenSocial --key "$RUNNER_TEMP/notary.p8" --key-id "$KEY_ID" --issuer "$ISSUER"
+      - if: runner.os == 'macOS'
+        env:
+          APPLE_APP_IDENTITY: ${{ inputs.sign && secrets.APPLE_APP_IDENTITY || '' }}
+          APPLE_INSTALLER_IDENTITY: ${{ inputs.sign && secrets.APPLE_INSTALLER_IDENTITY || '' }}
+          APPLE_NOTARY_PROFILE: OpenSocial
+          SIGN_REQUESTED: ${{ inputs.sign }}
+        run: |
+          if [[ "$SIGN_REQUESTED" == true ]]; then : "${APPLE_APP_IDENTITY:?Missing signing identity}"; fi
+          bash desktop/install/macos.sh
+      - if: runner.os == 'Windows'
+        name: Build unsigned Windows candidate
+        shell: pwsh
+        run: ./desktop/install/windows.ps1
+      - if: runner.os == 'macOS'
+        name: Verify macOS package payload
+        run: |
+          pkgutil --expand-full desktop/dist/*.pkg "$RUNNER_TEMP/opensocial-payload"
+          app="$RUNNER_TEMP/opensocial-payload/Payload/Applications/OpenSocial.app"
+          codesign --verify --deep --strict "$app"
+          for binary in "$app/Contents/MacOS/"* "$app/Contents/Resources/runtime/bin/"*; do
+            codesign --verify --strict "$binary"
+          done
+          sudo installer -pkg desktop/dist/*.pkg -target /
+          test "$(readlink /usr/local/bin/opensocial)" = "/Applications/OpenSocial.app/Contents/MacOS/opensocial"
+          OPENSOCIAL_TEST_CLI=/usr/local/bin/opensocial node desktop/smoke.mjs
+      - if: runner.os == 'Windows'
+        name: Stage executables for Windows signing
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'windows-signing'
+          New-Item -ItemType Directory -Force "$stage/desktop/install","$stage/desktop/target/release","$stage/desktop/dist" | Out-Null
+          Copy-Item package.json $stage
+          Copy-Item desktop/install/windows.nsi,desktop/install/windows.ps1,desktop/install/windows-setup.ps1 "$stage/desktop/install"
+          Copy-Item desktop/target/release/opensocial.exe,desktop/target/release/opensocial-desktop.exe "$stage/desktop/target/release"
+          Copy-Item desktop/dist/WebView2Bootstrapper.exe "$stage/desktop/dist"
+          Copy-Item -Recurse desktop/dist/runtime "$stage/desktop/dist/runtime"
+          $env:GITHUB_SHA | Set-Content "$stage/source-commit.txt" -Encoding ascii
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenSocial-windows-x64-signing-input
+          path: ${{ runner.temp }}/windows-signing
+          if-no-files-found: error
+      - if: runner.os == 'Windows'
+        name: Install, update and uninstall Windows candidate
+        timeout-minutes: 8
+        shell: pwsh
+        run: ./desktop/install/windows-smoke.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenSocial-${{ matrix.artifact }}
+          if-no-files-found: error
+          path: |
+            desktop/dist/*.pkg
+            desktop/dist/OpenSocial*.exe
+            desktop/dist/OpenSocial*.exe.sha256
+
+  linux:
+    if: ${{ !inputs.windows_only }}
+    runs-on: ubuntu-24.04
+    env:
+      OPENSOCIAL_AUTH_URL: ${{ vars.OPENSOCIAL_AUTH_URL }}
+      OPENSOCIAL_AUTH_NETWORKS: ${{ vars.OPENSOCIAL_AUTH_NETWORKS }}
+      TIKTOK_POSTING: ${{ vars.TIKTOK_POSTING }}
+      TIKTOK_VIDEO_LIST: ${{ vars.TIKTOK_VIDEO_LIST }}
+      TIKTOK_USER_STATS: ${{ vars.TIKTOK_USER_STATS }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and exercise installed package on Debian 12
+        run: |
+          docker buildx build --platform linux/amd64 -f desktop/install/Linux.Dockerfile \
+            --build-arg OPENSOCIAL_AUTH_URL --build-arg OPENSOCIAL_AUTH_NETWORKS \
+            --build-arg TIKTOK_POSTING --build-arg TIKTOK_VIDEO_LIST --build-arg TIKTOK_USER_STATS \
+            --output type=local,dest=desktop/dist .
+      - name: Install and check CLI on Ubuntu 24.04
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./desktop/dist/*.deb
+          OPENSOCIAL_TEST_CLI=/usr/bin/opensocial /usr/lib/opensocial/runtime/bin/node desktop/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenSocial-linux-x64
+          if-no-files-found: error
+          path: desktop/dist/*.deb

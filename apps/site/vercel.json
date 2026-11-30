@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "node build.mjs --hosted",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/oauth/retorno/instagram",
+      "destination": "/api/instagram"
+    },
+    {
+      "source": "/oauth/retorno/tiktok",
+      "destination": "/api/tiktok"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+node_modules/
+.next/
+dist/
+.env
+.env.*
+!.env.example
+.data/
+.vercel/
+apps/site/.openai/
+.DS_Store
+*.tsbuildinfo
+test-results/
+apps/web/public/comercial/
+
+apps/web/public/docs/
+apps/web/public/llms.txt

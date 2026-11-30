@@ -1,0 +1,16 @@
+:root {
+  --os-canvas: #f4f5f7;
+  --os-surface: #fff;
+  --os-ink: #172034;
+  --os-muted: #526074;
+  --os-line: #d8dde5;
+  --os-accent: #b73346;
+  --os-accent-hover: #95273a;
+  --os-on-accent: #fff;
+  --os-wash: #f8e8ea;
+  --os-dark: #17243a;
+  --os-dark-text: #d1d9e4;
+  --os-radius-sm: 8px;
+  --os-radius-md: 12px;
+  --os-radius-lg: 20px;
+}

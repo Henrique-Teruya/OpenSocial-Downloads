@@ -1,0 +1,13 @@
+node_modules
+**/.next
+.data
+.env
+package-lock.json
+LICENSE
+**/next-env.d.ts
+**/AGENTS.md
+
+apps/site/dist/
+apps/web/public/docs/
+apps/web/public/comercial/
+apps/site/manual/*/op-*.md
